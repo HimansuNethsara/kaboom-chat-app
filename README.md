@@ -68,13 +68,21 @@ The application uses a MySQL database named `kaboom` with the following core Hib
   <img src="assets/er-diagram.png" width="800" alt="ER Diagram">
 </p>
 
-## 🏗️ System Architecture
+## 🏗️ System Architecture & Real-Time Flow
 
 The project is a client-server monolith divided into two main directories:
 1. **Frontend (`/Frontend`):** Expo/React Native application.
 2. **Backend (`/Backend`):** Java EE WebSocket server and servlet API.
 
-Real-time operations flow through the `/Kaboom/chat?userId=<id>` WebSocket endpoint, while Hibernate handles the transactional persistence to MySQL. 
+### WebSocket Connection Lifecycle
+Unlike standard REST APIs, chat requires a persistent connection. Here is how Kaboom handles real-time messaging:
+1. **Handshake & Connection:** Upon successful login, the React Native client opens a WebSocket connection to the Java backend using the endpoint `ws://<server>/Kaboom/chat?userId=<id>`. The `userId` is passed as a query parameter to identify the client.
+2. **Presence Tracking:** The backend maps the incoming WebSocket session to the `userId` in memory. When a user connects, their status is updated to `ONLINE` in the MySQL database via Hibernate. When the socket closes, they are marked `OFFLINE`.
+3. **Message Routing:** When a user sends a message, the client transmits a JSON payload over the socket. The backend intercepts this, uses Hibernate to persist the message (status: `SENT`), and then looks up the recipient's active WebSocket session to instantly push the message to their device.
+4. **Status Updates:** If the recipient is online, the message status is immediately updated to `DELIVERED`. Once they open the chat, a read receipt is sent back through the socket to update the status to `READ`.
+5. **Persistence:** All chat history is persistently stored in MySQL. If a user is offline, messages are saved to the database, and the chat history is fetched via REST API calls when they next open the app.
+
+*(Note: The current architecture relies on the client passing the `userId`. For production, this must be secured using JWTs during the WebSocket handshake).*
 
 ## 🚀 Known Limitations & Future Enhancements
 
@@ -84,6 +92,7 @@ Real-time operations flow through the `/Kaboom/chat?userId=<id>` WebSocket endpo
 - [ ] **Security:** Remove hardcoded database credentials from `hibernate.cfg.xml`.
 - [ ] **Features:** Implement the placeholder screens (Calls, Status, Settings).
 - [ ] **Infrastructure:** Replace hardcoded ngrok URLs with dynamic environment variables.
+- [ ] **Resilience:** Implement automatic WebSocket reconnection logic and message queuing for temporary network drops on the React Native client.
 
 ## 👨‍💻 Author
 
