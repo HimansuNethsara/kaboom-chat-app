@@ -39,9 +39,10 @@ Data is persisted in a MySQL database using Hibernate ORM, while profile images 
 - Contact management with custom local display names.
 
 ### 📨 Message Status Definitions
-- **`SENT`**: The message was accepted and persisted by the backend.
-- **`DELIVERED`**: The message was dispatched to the recipient’s active WebSocket connection; this does not confirm that the recipient viewed it.
-- **`READ`**: The recipient's client returned an acknowledgment indicating the message was opened and viewed.
+- **`SENT`**: The message is persisted to the database upon sending.
+- **`DELIVERED`**: The message is persisted and dispatched to the recipient’s active WebSocket connection.
+- **`READ`**: The recipient's client updates the status to `READ` when the chat history is opened.
+*(Note: There is a known limitation where the frontend's standard send action does not always trigger the `DELIVERED` transition, leaving some messages at `SENT`.)*
 
 ## 🛠️ Technology Stack
 
@@ -68,9 +69,8 @@ The application uses a MySQL database named `kaboom` with the following core Hib
 - **`FriendList`**: Contact mappings (Owner user, friend user, display name).
 
 **Status Enums:**
-- `UserStatus`: `ACTIVE`, `BLOCKED` (Persisted in DB)
-- `MessageStatus`: `SENT`, `DELIVERED`, `READ` (Persisted in DB)
-- `PresenceStatus`: `ONLINE`, `OFFLINE` (Managed in-memory via WebSocket session mapping, not persisted as a DB enum).
+- `UserStatus`: `ACTIVE`, `BLOCKED`, and **`ONLINE`/`OFFLINE`** (Persisted in DB).
+- `MessageStatus`: `SENT`, `DELIVERED`, `READ` (Persisted in DB).
 
 **Entity-Relationship Diagram:**
 <p align="center">
@@ -89,11 +89,10 @@ The project is a client-server monolith divided into two main directories:
 </p>
 
 ### WebSocket Connection Lifecycle
-1. **Connection & Identity:** After the user is identified via phone number, the React Native client opens a WebSocket connection to `ws://<server>/Kaboom/chat?userId=<id>`. The backend associates the connection with that `userId` for message routing and presence tracking. *This mechanism is intended for development and does not securely authenticate the user.*
-2. **Presence Tracking:** The backend maps the WebSocket session to the `userId` in memory, updating status to `ONLINE`. Socket closure marks them `OFFLINE`.
+1. **Connection & Identity:** After the user is identified via phone number, the React Native client opens a WebSocket connection to `ws://<server>/Kaboom/chat?userId=<id>`. The backend associates the connection with that `userId` for message routing. *This mechanism is intended for development and does not securely authenticate the user.*
+2. **Presence Tracking:** The backend maps the WebSocket session to the `userId` in memory AND updates the `User.status` column in the MySQL database to `ONLINE` or `OFFLINE`.
 3. **Message Routing:** The backend intercepts JSON payloads, persists the message via Hibernate, and pushes it to the recipient's active socket.
-4. **Status Updates:** Messages are updated to `DELIVERED` upon socket dispatch, and `READ` upon receiving a client acknowledgment.
-5. **Persistence:** All chat history is stored in MySQL.
+4. **Persistence:** All chat history and status updates are stored in MySQL.
 
 *Note on Security:* Use `wss://` when connecting through HTTPS or when exposing the application over an untrusted network. The current implementation uses the client-provided `userId` for identity and does not securely authenticate the WebSocket connection.
 
@@ -109,18 +108,19 @@ Because this is a full-stack application, you must run the Java backend and Reac
 - Expo Go app (on your mobile device) or an Android/iOS emulator
 
 ### Part 1: Running the Backend
-1. **Database Setup:** Create a MySQL database named `kaboom` before deploying the application. Hibernate is configured with `hibernate.hbm2ddl.auto=update`, which automatically creates or updates the required tables when the application starts.
+1. **Database Setup:** Create a MySQL database named `kaboom` before deploying the application. You will need to manually create the required tables, as `hbm2ddl.auto` is currently commented out in the configuration. 
 2. **Configuration:** Open `Backend/Kaboom/src/java/hibernate.cfg.xml` and update the `<property name="hibernate.connection.username">` and `<property name="hibernate.connection.password">` with your local MySQL credentials.
 3. **Build & Deploy:** Open the `Backend` folder in NetBeans. Clean and Build the project, then deploy it to GlassFish.
 4. **Network Exposure:** For a physical device, expose the backend with ngrok or use a reachable LAN address. Start ngrok on the port GlassFish is running on (usually port 8080) by running `ngrok http 8080` in your terminal.
    - Copy the generated `https://` URL for REST API calls.
-   - Find and use the specific WebSocket-compatible `wss://` address provided by ngrok (ensure the path and port match your deployed WebSocket endpoint).
+   - Find and use the specific WebSocket-compatible `wss://` address provided by ngrok.
 
 ### Part 2: Running the Frontend
 1. **Install Dependencies:** Open a terminal in the `Frontend/Kaboom` folder and run `npm install`.
-2. **Configure API URLs:** Open `Frontend/Kaboom/config.ts`. 
-   - Update the `HTTPS_API_URL` variable with your new ngrok HTTPS URL.
-   - Update the `WSS_WEBSOCKET_URL` variable with your new ngrok WSS URL.
+2. **Configure API URLs:** Create a `.env` file in the `Frontend/Kaboom` directory (or update your existing one) with the following variables:
+   - `EXPO_PUBLIC_APP_URL=your_ngrok_https_url`
+   - `EXPO_PUBLIC_WS_URL=your_ngrok_wss_url`
+   *(Note: There is one hardcoded profile image URL in `ProfileScreen.tsx` that may need manual updating for testing).*
 3. **Start the App:** Run `npx expo start` to start the Expo bundler.
 4. **Open the App:** Scan the QR code with the Expo Go app on your phone, or press `a` in the terminal to open it on an Android emulator.
 
@@ -131,7 +131,8 @@ Because this is a full-stack application, you must run the Java backend and Reac
 - [ ] **Security:** Secure WebSocket connections with JWTs to prevent `userId` spoofing.
 - [ ] **Security:** Remove hardcoded database credentials from `hibernate.cfg.xml`. *(Note: If credentials have been committed to public git history in the past, they must be rotated at the database level).*
 - [ ] **Features:** Implement the placeholder screens (Calls, Status, Settings).
-- [ ] **Infrastructure:** Replace hardcoded ngrok URLs with dynamic environment variables.
+- [ ] **Architecture:** Fix the frontend message flow so that `saveNewChat()` correctly triggers the `DELIVERED` status transition.
+- [ ] **Infrastructure:** Replace hardcoded ngrok URLs and profile image paths with dynamic environment variables.
 - [ ] **Resilience:** Implement automatic WebSocket reconnection logic and message queuing for temporary network drops.
 
 ## 👨‍💻 Author
